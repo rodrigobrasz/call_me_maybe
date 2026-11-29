@@ -1,62 +1,55 @@
 #!/usr/bin/env python3
 
+try:
+    from pydantic import BaseModel, ConfigDict
+except ImportError as e:
+    raise SystemExit(f"pydantic is required: {e}")
+import json
 from .models import FunctionDefinition
 from llm_sdk import Small_LLM_Model
 from typing import Any
 from .vocabulary import Vocabulary
-import torch
+
+NUMBER_CHAR: frozenset = frozenset("0123456789.- ")
+REGEX_HINT = (
+    "For a regex parameter, output a regular expression pattern that matches "
+    "the CATEGORY described (not the literal text found in the request).\n"
+    "Use \\d+ for numbers, [aeiouAEIOU] for vowels, \\s+ for whitespace, "
+    "and \\bword\\b when replacing a whole word.\n"
+    "Examples:\n"
+    "For a replacement parameter, output the actual character, never its "
+    "name (asterisk -> *).\n"
+    "the actual character (e.g. the symbol itself, not its name).\n"
+    "Replace all uppercase "
+    'letters with X -> {"regex": "[A-Z]","replacement": "X"}\n'
+    "Replace the word 'red' with 'blue' -> "
+    '{"regex": "\\\\bred\\\\b", "replacement": "blue"}\n'
+    "Replace all spaces with underscores -> "
+    '{"regex": "\\\\s+", "replacement": "_"}\n'
+)
 
 
-class ConstrainedDecoder:
-    NUMBER_CHAR = set("0123456789.- ")
+class ConstrainedDecoder(BaseModel):
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+    model: Small_LLM_Model
+    vocabulary: Vocabulary
 
-    def __init__(self, model: Small_LLM_Model) -> None:
-        self.model = model
-        self.vocabulary = Vocabulary(
-            model.get_path_to_vocab_file()
-        )
-
-    def build_mask(self, kind: str) -> str:
-        size = len(self.gen_logit_ids(self.constrained_encode("a")))
-
-        ids: set[int] = set()
-        stop: set[int] = set()
-
-        for token_id, txt in self.vocabulary.id_to_str.items():
-            if not txt:
-                continue
-
-            if kind == "number":
-                if set(txt) <= self.NUMBER_CHAR:
-                    ids.add(token_id)
-                if txt.lstrip()[:1] in (",", "}"):
-                    stop.add(token_id)
-            else:  # "string"
-                if '"' in txt:
-                    stop.add(token_id)
-                elif "\n" not in txt:
-                    ids.add(token_id)
-
-        mask = self.make_mask(ids | stop, size)
-        mask_no_stop = self.make_mask(ids, size)
-        return mask, mask_no_stop, stop
-
-        
+    @classmethod
+    def from_model(cls, model: Small_LLM_Model) -> "ConstrainedDecoder":
+        return cls(
+                model=model,
+                vocabulary=Vocabulary.from_file(model.get_path_to_vocab_file())
+                )
 
     def constrained_decode(self, ids: list[int]) -> str:
-        return (self.model.decode(ids))
+        return str(self.model.decode(ids))
 
     def constrained_encode(self, text: str) -> list[int]:
-        return (self.model.encode(text)[0].tolist())
+        ids: list[int] = self.model.encode(text)[0].tolist()
+        return ids
 
-    def gen_logit_ids(self, input_ids: list[int]) -> list[float]:
+    def gen_logit_ids(self, input_ids: list[int]) -> Any:
         return self.model.get_logits_from_input_ids(input_ids)
-
-    @staticmethod
-    def make_mask(ids: list[int], size: int) -> torch.Tensor:
-        mask = torch.full((size,), float("-inf"))
-        mask[list(ids)] = 0.0
-        return mask
 
     def constrained_loop(
             self,
@@ -64,27 +57,34 @@ class ConstrainedDecoder:
             kind: str,
             max_tokens: int = 32,
     ) -> str:
-        genereted: list[int] = []
+        generated: list[int] = []
+        tail: str = ""
 
-        allow_stop = len(genereted) > 0
+        allow_stop = len(generated) > 0
         best, best_score = None, float("-inf")
 
         for _ in range(max_tokens):
-            logits = self.gen_logit_ids(input_ids + genereted)
-            allow_stop = len(genereted) > 0
+            # logtis com base nos inputs + genereted
+            logits = self.gen_logit_ids(input_ids + generated)
+            if hasattr(logits, "tolist"):
+                logits = logits.tolist()
+            allow_stop = len(generated) > 0
 
             best, best_score = None, float("-inf")
-            best_is_stop = False
+            best_id_stop = False
 
-            for token_id, score in enumerate(torch.as_tensor(logits).tolist()):
+            for token_id, score in enumerate(logits):
                 txt = self.vocabulary.text_of(token_id)
                 if not txt:
                     continue
 
                 if kind == "number":
+                    # caracter final para number
                     is_stop = txt.lstrip()[:1] in (",", "}")
-                    is_valid = all(c in self.NUMBER_CHAR for c in txt)
+                    # caracter valido
+                    is_valid = all(c in NUMBER_CHAR for c in txt)
                 else:
+                    # caracter final para strings
                     is_stop = '"' in txt
                     is_valid = '"' not in txt and "\n" not in txt
 
@@ -93,19 +93,19 @@ class ConstrainedDecoder:
 
                 if (is_valid or is_stop) and score > best_score:
                     best, best_score = token_id, score
-                    best_is_stop = is_stop
+                    best_id_stop = is_stop
 
             if best is None:
                 break
 
-            if best_is_stop:
+            if best_id_stop:
                 txt = self.vocabulary.text_of(best) or ""
                 tail = txt.split('"')[0] if '"' in txt else ""
                 break
 
-            genereted.append(best)
+            generated.append(best)
 
-        return self.constrained_decode(genereted) + tail
+        return self.constrained_decode(generated) + tail
 
     def generated_numbers(self, content: str) -> str:
         input_ids = self.constrained_encode(content)
@@ -148,13 +148,8 @@ class ConstrainedDecoder:
         for _ in range(max_tokens):
             valid_ids: set[int] = set()
 
-            # percorre por todos os ids das funcoes
             for tokens in candidate_ids.values():
-                # posicao do proximo token
                 prefix_size = len(generated_ids)
-
-                # pega o prefix do token dos candidatos e compara
-                # com os que ja foram gerados
                 if tokens[:prefix_size] == generated_ids:
                     if prefix_size < len(tokens):
                         valid_ids.add(tokens[prefix_size])
@@ -228,10 +223,10 @@ def choose_function(
     )
 
     function_template = (
-        "Choose the function that better fits to this prompt. \n"
+        "Chooe the function that better fits to the prompt. \n"
         "Return only the function name. \n\n"
-        "Do not solve the "
-        f"Avaliable functions {func_name_description}\n"
+        "Do not Solve it. \n"
+        f"Avaliable functions {func_name_description}"
         f"User request: {prompt}\n"
         "Function name:"
     )
@@ -249,26 +244,36 @@ def choose_parameters(
         prompt: str,
         function: FunctionDefinition
         ) -> dict[str, Any]:
+    """
+    a funcao choose parameters ira buscar os parametros dos prompts
+    uso a mesma ideia de passar uma "hint" para LLM
+
+    ChatML uses special tokens to delimit message
+    boundaries and role identifiers
+    """
 
     param_desc = "\n".join(
         f"- {name}: {info.type}"
         for name, info in function.parameters.items()
     )
 
+    hint = REGEX_HINT if any("regex" in name.lower()
+                             for name in function.parameters) else ""
+
     prefix = (
         "<|im_start|>system\n"
-        "Extract the function arguments from the user request.\n"
-        "Copy values exactly as written in the request.\n"
-        "For regex parameters use the standard regex syntax\n"
-        "(e.g. \\d+, \\s+ for whitespaces).<|im_end|>\n"
+        "You extract function arguments from a user request and answer with a "
+        "single JSON object. Copy values from the"
+        "request; never invent values."
+        "Strings use double quotes; numbers and booleans do not.\n"
+        f"{hint}<|im_end|>\n"
         "<|im_start|>user\n"
         f"Function: {function.name}\n"
         f"Description: {function.description}\n"
-        f"Parameters:\n{param_desc}\n"
-        f"Request: {prompt}\n"
-        "Extract only the parameter values from the request.<|im_end|>\n"
-        "<|im_start|>assistant\n"
-        "JSON: {"
+        f"Parameters:\n{param_desc}\n\n"
+        f"Request: {prompt}<|im_end|>\n"
+        "<|im_start|>assistant\n<think>\n\n</think>\n\n"
+        "{"
     )
 
     results: dict[str, Any] = {}
@@ -307,7 +312,10 @@ def choose_parameters(
 
         else:
             raw = decoder.generated_string(prefix + key)
-            results[name] = raw
+            try:
+                results[name] = json.loads(f'"{raw}"')
+            except json.JSONDecodeError:
+                results[name] = raw
             prefix += f'{key} "{raw}"'
 
     return results

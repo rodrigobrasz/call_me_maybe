@@ -3,11 +3,11 @@
 import argparse
 import sys
 from pathlib import Path
-
 from llm_sdk import Small_LLM_Model
 from src.models import FunctionResult
 from .reader_writer import load_functions, load_prompts, save_results
-from src.contrained_decoder import ConstrainedDecoder, choose_function, choose_parameters
+from src.contrained_decoder\
+    import ConstrainedDecoder, choose_function, choose_parameters
 
 
 def parse_args() -> argparse.Namespace:
@@ -44,7 +44,7 @@ def main() -> None:
     by_name = {function.name: function for function in functions}
 
     model = Small_LLM_Model()
-    decoder = ConstrainedDecoder(model)
+    decoder = ConstrainedDecoder.from_model(model)
 
     results: list[FunctionResult] = []
 

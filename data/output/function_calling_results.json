@@ -33,7 +33,7 @@
     "prompt": "Reverse the string 'hello'",
     "name": "fn_reverse_string",
     "parameters": {
-      "s": "hello"
+      "s": "olleh"
     }
   },
   {
@@ -62,7 +62,7 @@
     "name": "fn_substitute_string_with_regex",
     "parameters": {
       "source_string": "Hello 34 I'm 233 years old",
-      "regex": "34",
+      "regex": "\\d+",
       "replacement": "NUMBERS"
     }
   },
@@ -71,8 +71,8 @@
     "name": "fn_substitute_string_with_regex",
     "parameters": {
       "source_string": "Programming is fun",
-      "regex": "aeiou",
-      "replacement": "asterisk"
+      "regex": "([aeiouAEIOU])",
+      "replacement": "X"
     }
   },
   {

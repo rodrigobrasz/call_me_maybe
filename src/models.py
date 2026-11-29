@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+try:
+    from pydantic import BaseModel, ConfigDict, Field, field_validator
+except ImportError as e:
+    print(e)
 from typing import Literal
 from typing import Any
 

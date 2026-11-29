@@ -27,6 +27,11 @@ validar o nome da função gerado.
 
 """
 
+try:
+    from pydantic import BaseModel
+except ImportError as e:
+    raise SystemExit(f"pydantic is required: {e}")
+
 import json
 from pathlib import Path
 
@@ -74,7 +79,7 @@ def unicode_to_byte() -> dict[str, int]:
     return result
 
 
-class Vocabulary:
+class Vocabulary(BaseModel):
     """
 
     Load and decode a language model vocabulary.
@@ -94,25 +99,14 @@ class Vocabulary:
         todos os simbolos padrao "Unicode"
 
     """
+    id_to_str: dict[int, str]
 
-    def __init__(self, path: str | Path) -> None:
-        """
-
-        Loads the vocabulary from a JSON file.
-
-        Args:
-            path: Path to the vocabulary JSON file.
-
-        Each token is converted from its Unicode representation into raw
-        bytes and then decoded into UTF-8 text.
-
-
-        """
+    @classmethod
+    def from_file(cls, path: str | Path) -> "Vocabulary":
         with open(path, "r", encoding="utf-8") as f:
             llm_vocab: dict[str, int] = json.load(f)
-
         table = unicode_to_byte()
-        self.id_to_str: dict[int, str] = {}
+        id_to_str: dict[int, str] = {}
 
         # t = texto/representaocao do token
         # t_id = ID numerio do token no vocabulario
@@ -127,10 +121,11 @@ class Vocabulary:
                     byte_values.append(table[char])
 
                 data = bytes(byte_values)
-                self.id_to_str[t_id] = data.decode("utf-8")
+                id_to_str[t_id] = data.decode("utf-8")
 
             except (KeyError, UnicodeDecodeError):
                 continue
+        return cls(id_to_str=id_to_str)
 
     def text_of(self, t_id: int) -> str | None:
         """
@@ -146,26 +141,3 @@ class Vocabulary:
 
         """
         return self.id_to_str.get(t_id)
-
-# if __name__ == "__main__":
-#    model = Small_LLM_Model()
-#    vocabulary = Vocabulary(
-#        model.get_path_to_vocab_file()
-#    )
-#    table = unicode_to_byte()
-
-#    print("Teste da tabela:")
-#    for char in ["A", "Ċ", "Ā"]:
-#        print(
-#            f"{repr(char)} -> "
-#            f"byte {table[char]} -> "
-#            f"Unicode {ord(char)}"
-#        )
-
-#    print("\nTeste do Vocabulary:")
-
-#    for token_id in [0, 1, 2, 10, 42]:
-#        print(
-#            f"ID {token_id} -> "
-#            f"{repr(vocabulary.text_of(token_id))}"
-#        )

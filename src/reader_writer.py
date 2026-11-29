@@ -22,19 +22,15 @@ def load_json(path: Path) -> Any:
     try:
         with path.open("r", encoding="utf-8") as file:
             return json.load(file)
-    except (FileNotFoundError, OSError, json.JSONDecodeError) as e:
-        error = type(e).__name__
-
-#       "from e" para preservar a causa original da excessao.
-        if error == "FileNotFoundError":
-            raise InputFileError(f"File not found '{path}'") from e
-
-        if error == "JSONDecodeError":
-            raise InputFileError(
-                                f"Invalid Json File: {path}: {e}"
-                                f"Line {e.lineno}"
-                                ) from e
-        raise InputFileError(f"Could not read '{path}': {e}") from e
+    except FileNotFoundError as e:
+        raise InputFileError(f"File not found '{path}'") from e
+    except json.JSONDecodeError as e:
+        raise InputFileError(
+            f"Invalid JsonFile {path}: {e.msg}"
+            f"(line{e.lineno}, colomn {e.colno})"
+        ) from e
+    except OSError as e:
+        raise InputFileError(f"Could not read {path}: {e}") from e
 
 
 def load_functions(path: Path) -> list[FunctionDefinition]:
