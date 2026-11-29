@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
 
-try:
-    from pydantic import BaseModel
-except ImportError as e:
-    raise SystemExit(f"pydantic is required: {e}")
-
+from pydantic import BaseModel
 import json
 from pathlib import Path
 

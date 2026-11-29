@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 
-try:
-    from pydantic import BaseModel, ConfigDict
-except ImportError as e:
-    raise SystemExit(f"pydantic is required: {e}")
+from pydantic import BaseModel, ConfigDict
 import json
 from .models import FunctionDefinition
 from llm_sdk import Small_LLM_Model

@@ -1,8 +1,4 @@
-try:
-    from pydantic import BaseModel, ConfigDict
-except ImportError as e:
-    raise SystemExit(f"pydantic is required: {e}")
-
+from pydantic import BaseModel, ConfigDict, ValidationError
 import json
 from pathlib import Path
 from typing import Any
