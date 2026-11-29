@@ -1,10 +1,11 @@
 UV := $(HOME)/.local/bin/uv
 SGOINFRE := $(shell [ -d /sgoinfre/$(USER) ] && echo /sgoinfre/$(USER) || echo $(HOME))
+VENV := $(SGOINFRE)/.venv_cmm
 
 export UV_CACHE_DIR := $(SGOINFRE)/.cache/uv
-export UV_PROJECT_ENVIRONMENT := $(SGOINFRE)/.venv_cmm
+export UV_PROJECT_ENVIRONMENT := $(VENV)
 export HF_HOME := $(SGOINFRE)/.cache/huggingface
-
+export UV_PYTHON := 3.10
 
 install:
 	@if [ ! -x "$(UV)" ]; then curl -LsSf https://astral.sh/uv/install.sh | sh; fi
@@ -12,11 +13,10 @@ install:
 	@$(UV) sync
 
 run:
-	@$(UV) run python -m src
+	@$(UV) run python -m src $(ARGS)
 
 debug:
 	@$(UV) run python -m pdb -m src
-
 
 lint:
 	@$(UV) run flake8 .

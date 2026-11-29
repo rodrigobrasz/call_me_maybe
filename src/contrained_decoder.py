@@ -7,18 +7,17 @@ from llm_sdk import Small_LLM_Model
 from typing import Any
 from .vocabulary import Vocabulary
 
-NUMBER_CHAR: frozenset = frozenset("0123456789.- ")
+NUMBER_CHAR: frozenset[str] = frozenset("0123456789.- ")
 REGEX_HINT = (
-    "For a regex parameter, output a regular expression pattern that matches "
-    "the CATEGORY described (not the literal text found in the request).\n"
-    "Use \\d+ for numbers, [aeiouAEIOU] for vowels, \\s+ for whitespace, "
-    "and \\bword\\b when replacing a whole word.\n"
-    "Examples:\n"
+    "For a regex parameter, output a pattern that matches the CATEGORY "
+    "described, not the literal text in the request.\n"
+    "Common patterns: digits -> \\d+, whitespace -> \\s+, "
+    "vowels -> [aeiouAEIOU], a whole word -> \\bword\\b.\n"
     "For a replacement parameter, output the actual character, never its "
-    "name (asterisk -> *).\n"
-    "the actual character (e.g. the symbol itself, not its name).\n"
-    "Replace all uppercase "
-    'letters with X -> {"regex": "[A-Z]","replacement": "X"}\n'
+    "name: asterisk -> *, hash -> #, dash -> -, underscore -> _.\n"
+    "Examples:\n"
+    'Replace all digits with hash signs -> '
+    '{"regex": "\\\\d", "replacement": "#"}\n'
     "Replace the word 'red' with 'blue' -> "
     '{"regex": "\\\\bred\\\\b", "replacement": "blue"}\n'
     "Replace all spaces with underscores -> "
@@ -54,6 +53,9 @@ class ConstrainedDecoder(BaseModel):
             kind: str,
             max_tokens: int = 32,
     ) -> str:
+        """
+        ...
+        """
         generated: list[int] = []
         tail: str = ""
 
@@ -105,8 +107,14 @@ class ConstrainedDecoder(BaseModel):
         return self.constrained_decode(generated) + tail
 
     def generated_numbers(self, content: str) -> str:
+        """
+        ...
+        """
         input_ids = self.constrained_encode(content)
         raw = self.constrained_loop(input_ids, "number", max_tokens=32).strip()
+        num = raw.lstrip("-")
+        if num.startswith("0") and len(num) > 1 and num[1] != ".":
+            raise ValueError(f"Leanding numbers not allowed {raw!r}")
         try:
             float(raw)
         except ValueError:
@@ -114,6 +122,9 @@ class ConstrainedDecoder(BaseModel):
         return raw
 
     def generated_string(self, content: str) -> str:
+        """
+        ...
+        """
         input_ids = self.constrained_encode(content + ' "')
         return self.constrained_loop(input_ids, "string", max_tokens=32)
 
@@ -122,16 +133,13 @@ class ConstrainedDecoder(BaseModel):
             input_ids: list[int],
             candidates: list[str],
     ) -> str:
-        """"
-
-        palmeiras
-
+        """
+        ...
         """
 
         if not candidates:
             raise ValueError("No candidates avalible")
 
-        # nome da funcao: id
         candidate_ids = {
             candidate: self.constrained_encode(" " + candidate)
             for candidate in candidates
@@ -260,13 +268,13 @@ def choose_parameters(
     prefix = (
         "<|im_start|>system\n"
         "You extract function arguments from a user request and answer with a "
-        "single JSON object. Copy values from the"
-        "request; never invent values."
+        "single JSON object. Each value must be copied exactly as it appears "
+        "in the request. You only extract arguments; the function runs later, "
+        "so never apply it to the value. "
         "Strings use double quotes; numbers and booleans do not.\n"
         f"{hint}<|im_end|>\n"
         "<|im_start|>user\n"
         f"Function: {function.name}\n"
-        f"Description: {function.description}\n"
         f"Parameters:\n{param_desc}\n\n"
         f"Request: {prompt}<|im_end|>\n"
         "<|im_start|>assistant\n<think>\n\n</think>\n\n"
@@ -307,12 +315,16 @@ def choose_parameters(
             results[name] = raw == "true"
             prefix += f'{key} "{raw}"'
 
-        else:
+        elif info.type == "string":
             raw = decoder.generated_string(prefix + key)
             try:
                 results[name] = json.loads(f'"{raw}"')
             except json.JSONDecodeError:
                 results[name] = raw
             prefix += f'{key} "{raw}"'
+        else:
+            raise ValueError(
+                f"Unsupported type {info.type!r} for parameter {name!r}"
+            )
 
     return results

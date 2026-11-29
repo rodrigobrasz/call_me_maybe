@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import ValidationError
 import json
 from pathlib import Path
 from typing import Any
@@ -8,6 +8,16 @@ import sys
 
 class InputFileError(Exception):
     pass
+
+
+def reject_dup(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicated key. {key!r}")
+        result[key] = value
+    return result
 
 
 def load_json(path: Path) -> Any:
@@ -20,7 +30,7 @@ def load_json(path: Path) -> Any:
 
     try:
         with path.open("r", encoding="utf-8") as file:
-            return json.load(file)
+            return json.load(file, object_pairs_hook=reject_dup)
     except FileNotFoundError as e:
         raise InputFileError(f"File not found '{path}'") from e
     except json.JSONDecodeError as e:
@@ -84,10 +94,15 @@ def load_prompts(path: Path) -> list[PromptInput]:
                                 ) from e
 
         prompts.append(prompt)
+    if len(prompts) == 0:
+        raise ValueError("Prompts cant be empty")
     return prompts
 
 
 def save_results(results: list[FunctionResult], path: Path) -> None:
+    """
+    ...
+    """
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("w", encoding="utf-8") as f:
