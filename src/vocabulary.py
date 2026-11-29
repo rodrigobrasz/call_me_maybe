@@ -1,32 +1,5 @@
 #!/usr/bin/env python3
 
-"""
-
-Utilitários de decodificação de vocabulário para geração restrita em
-modelos de linguagem.
-
-Este módulo carrega o vocabulário do modelo de linguagem e converte cada
-token da sua representação Unicode em nível de byte para texto UTF-8
-legível.
-
-O arquivo de vocabulário mapeia strings de tokens para IDs numéricos.
-Alguns tokens contêm caracteres Unicode que representam valores de bytes
-brutos. A função ``unicode_to_byte`` reconstrói esses valores de byte, e
-a classe ``Vocabulary`` os decodifica em texto e armazena o mapeamento:
-
-    ID do token -> texto decodificado
-
-A classe ``Vocabulary`` é usada pelo decoder restrito depois que o modelo
-produz os logits. Ela permite ao decoder descobrir o texto representado
-por cada token candidato e restringir a geração a nomes de função válidos.
-
-Este módulo é necessário porque o modelo trabalha com IDs numéricos de
-tokens, enquanto o decoder precisa interpretar esses tokens como texto ao
-validar o nome da função gerado.
-
-
-"""
-
 try:
     from pydantic import BaseModel
 except ImportError as e:
