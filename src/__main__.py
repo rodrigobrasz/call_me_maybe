@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-
-import argparse
 import sys
+try:
+    from llm_sdk import Small_LLM_Model
+except KeyboardInterrupt:
+    sys.exit(130)
+import argparse
+from .errors import NoFunctionError
 from pathlib import Path
-from llm_sdk import Small_LLM_Model
 from src.models import FunctionResult
 from .reader_writer import load_functions, load_prompts, save_results
 from src.contrained_decoder\
@@ -47,6 +50,7 @@ def main() -> None:
     except Exception as e:
         sys.exit(f"Error: {e}")
 
+    no_function = "fn_no_function"
     by_name = {function.name: function for function in functions}
 
     model = Small_LLM_Model()
@@ -60,8 +64,12 @@ def main() -> None:
                 print(f"\n[{n}/{len(prompts)}] {prompt!r}", file=sys.stderr)
             try:
                 name = choose_function(decoder, prompt, functions)
+                if name == no_function:
+                    print(f"No suitable function for {prompt!r}",
+                          file=sys.stderr)
+                    continue
                 if name not in by_name:
-                    raise ValueError(f"função desconhecida {name!r}")
+                    raise ValueError(f"unknown function {name!r}")
                 parameters = choose_parameters(decoder, prompt, by_name[name])
             except (ValueError, KeyError) as e:
                 print(f"A ignorar o prompt {prompt!r}: {e}", file=sys.stderr)
@@ -69,7 +77,7 @@ def main() -> None:
 
             if args.verbose:
                 print(f"  [function] {name}\n  [params]   {parameters}",
-                    file=sys.stderr)
+                      file=sys.stderr)
             results.append(
                 FunctionResult(prompt=prompt, name=name, parameters=parameters)
             )
@@ -79,4 +87,10 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except NoFunctionError as e:
+        sys.exit(f"Error: {e}")
+    except KeyboardInterrupt:
+        print("\nprogram stoped", file=sys.stderr)
+        sys.exit(130)

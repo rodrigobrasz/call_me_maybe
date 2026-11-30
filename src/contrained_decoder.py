@@ -5,6 +5,7 @@ import json
 from .models import FunctionDefinition
 from llm_sdk import Small_LLM_Model
 from typing import Any
+from .errors import NoFunctionError
 from .vocabulary import Vocabulary
 
 NUMBER_CHAR: frozenset[str] = frozenset("0123456789.- ")
@@ -217,9 +218,11 @@ def choose_function(
 
     # nome de todas funcoes
     func_names = [f.name for f in functions]
+    no_function = "fn_no_function"
 
     if not func_names:
         raise ValueError("No function avalible")
+    func_names.append(no_function)
 
     # nome da funcao e sua descricao
     func_name_description = "\n".join(
@@ -227,21 +230,30 @@ def choose_function(
         for function in functions
     )
 
+    func_name_description += (
+        f"\n- {no_function}: Use this ONLY when none of the functions "
+        "above can fulfil the request."
+    )
+
     function_template = (
         "Chooe the function that better fits to the prompt. \n"
         "Return only the function name. \n\n"
         "Do not Solve it. \n"
-        f"Avaliable functions {func_name_description}"
+        f"Avaliable functions \n{func_name_description}\n\n"
         f"User request: {prompt}\n"
         "Function name:"
     )
 
     input_ids = decoder.constrained_encode(function_template)
 
-    return decoder.generated_from_candidates(
+    func = decoder.generated_from_candidates(
         input_ids=input_ids,
         candidates=func_names,
     )
+
+    if func == no_function:
+        raise NoFunctionError(f"No suitable function for prompt: {prompt!r}")
+    return func
 
 
 def choose_parameters(

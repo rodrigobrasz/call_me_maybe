@@ -59,14 +59,17 @@ def load_functions(path: Path) -> list[FunctionDefinition]:
 
     for i, item in enumerate(function_data):
         try:
-            function = FunctionDefinition.model_validate(item)
+            functions.append(FunctionDefinition(**item))
         except ValidationError as e:
+            problems = "; ".join(
+                f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}"
+                for err in e.errors()
+            )
             raise InputFileError(
                                 f"INvalid function index {i} in path {path}"
-                                f"error: {e}"
-                                ) from e
+                                f"error: {problems}"
+                                ) from None
 
-        functions.append(function)
     return functions
 
 
@@ -86,14 +89,16 @@ def load_prompts(path: Path) -> list[PromptInput]:
     for i, item in enumerate(prompt_data):
 
         try:
-            prompt = PromptInput.model_validate(item)
+            prompts.append(PromptInput(**item))
         except ValidationError as e:
+            problems = "; ".join(
+                f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}"
+                for err in e.errors()
+            )
             raise InputFileError(
                                 f"Invalid prompt as index {i} in path {path}"
-                                f"error: {e}"
-                                ) from e
-
-        prompts.append(prompt)
+                                f"error: {problems}"
+                                ) from None
     if len(prompts) == 0:
         raise ValueError("Prompts cant be empty")
     return prompts
