@@ -2,6 +2,7 @@
 
 from pydantic import BaseModel, ConfigDict
 import json
+from math import isfinite
 from .models import FunctionDefinition
 from llm_sdk import Small_LLM_Model
 from typing import Any
@@ -59,7 +60,6 @@ class ConstrainedDecoder(BaseModel):
         """
         generated: list[int] = []
         tail: str = ""
-
         allow_stop = len(generated) > 0
         best, best_score = None, float("-inf")
 
@@ -69,15 +69,12 @@ class ConstrainedDecoder(BaseModel):
             if hasattr(logits, "tolist"):
                 logits = logits.tolist()
             allow_stop = len(generated) > 0
-
             best, best_score = None, float("-inf")
             best_id_stop = False
-
             for token_id, score in enumerate(logits):
                 txt = self.vocabulary.text_of(token_id)
                 if not txt:
                     continue
-
                 if kind == "number":
                     # caracter final para number
                     is_stop = txt.lstrip()[:1] in (",", "}")
@@ -87,22 +84,17 @@ class ConstrainedDecoder(BaseModel):
                     # caracter final para strings
                     is_stop = '"' in txt
                     is_valid = '"' not in txt and "\n" not in txt
-
                 if is_stop and not allow_stop:
                     continue
-
                 if (is_valid or is_stop) and score > best_score:
                     best, best_score = token_id, score
                     best_id_stop = is_stop
-
             if best is None:
                 break
-
             if best_id_stop:
                 txt = self.vocabulary.text_of(best) or ""
                 tail = txt.split('"')[0] if '"' in txt else ""
                 break
-
             generated.append(best)
 
         return self.constrained_decode(generated) + tail
@@ -140,36 +132,27 @@ class ConstrainedDecoder(BaseModel):
 
         if not candidates:
             raise ValueError("No candidates avalible")
-
         candidate_ids = {
             candidate: self.constrained_encode(" " + candidate)
             for candidate in candidates
         }
-
         # busca a maior quantidade de tokens por funcao para usar na iteração
         max_tokens = max(len(ids) for ids in candidate_ids.values())
-
         generated_ids: list[int] = []
-
         for _ in range(max_tokens):
             valid_ids: set[int] = set()
-
             for tokens in candidate_ids.values():
                 prefix_size = len(generated_ids)
                 if tokens[:prefix_size] == generated_ids:
                     if prefix_size < len(tokens):
                         valid_ids.add(tokens[prefix_size])
-
             if not valid_ids:
                 raise ValueError("No valid id found")
-
             logits = self.model.get_logits_from_input_ids(
                 input_ids + generated_ids
             )
-
             best_id = max(valid_ids, key=lambda token_id: logits[token_id])
             generated_ids.append(best_id)
-
             if any(ids == generated_ids
                    for ids in candidate_ids.values()):
                 break
@@ -302,20 +285,20 @@ def choose_parameters(
             raw = decoder.generated_numbers(prefix + key)
 
             try:
-                results[name] = float(raw)
+                num = float(raw)
+                if num is isfinite:
+                    raise ValueError(f"invalid number: {num}")
             except ValueError:
                 raise ValueError(f"Invalid number for {name!r}: {raw!r}")
-
+            results[name] = float(raw)
             prefix += f"{key} {raw}"
 
         elif info.type == "integer":
             raw = decoder.generated_numbers(prefix + key)
-
             try:
                 results[name] = int(raw)
             except ValueError:
                 raise ValueError(f"Invalid integer for {name!r}: {raw!r}")
-
             prefix += f"{key} {raw}"
 
         elif info.type == "boolean":

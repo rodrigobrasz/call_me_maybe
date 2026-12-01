@@ -7,12 +7,13 @@ LLM:
 
     prompt: "Quanto e 2 + 2?"
 
-    String   | Token | Logits
-    banana   |  17   |  1,2 
-    20190    |  20   |  2,2
-    goias    |  36   |  0,3
-    palmeiras|  93   |  1,1
-    4        |  89   |  6,0
+    | String   | Token | Logits|
+    | ---------|-------|-------|
+    | banana   |  17   |  1,2  |
+    | 20190    |  20   |  2,2  |
+    | goias    |  36   |  0,3  |
+    | palmeiras|  93   |  1,1  |
+    | 4        |  89   |  6,0  |
 
 Isso nao e uma garantia e 100% garantido que o token escolhido pela llm vai estar certo. Por isso entraremos no proximo topico. Que e o ContrainedDecoding
 
