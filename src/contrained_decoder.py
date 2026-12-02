@@ -2,6 +2,7 @@
 
 from pydantic import BaseModel, ConfigDict
 import json
+import re
 from math import isfinite
 from .models import FunctionDefinition
 from llm_sdk import Small_LLM_Model
@@ -10,6 +11,8 @@ from .errors import NoFunctionError
 from .vocabulary import Vocabulary
 
 NUMBER_CHAR: frozenset[str] = frozenset("0123456789.- ")
+NUMBER_RE = re.compile("-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?")
+PARTIAL_RE = re.compile(r"-?(?:0|[1-9]\d*)?(?:\.\d*)?(?:[eE][+-]?\d*)?")
 REGEX_HINT = (
     "For a regex parameter, output a pattern that matches the CATEGORY "
     "described, not the literal text in the request.\n"
@@ -28,40 +31,57 @@ REGEX_HINT = (
 
 
 class ConstrainedDecoder(BaseModel):
+    """
+    Wrapper around the LLM that generates text under constraints.
+
+    Attributes:
+        model: The underlying LLM (tokenizer + logits access).
+        vocabulary: Maps each token id to its text, so every candidate token
+            can be checked against the constraint before being chosen.
+    """
     model_config = ConfigDict(arbitrary_types_allowed=True)
     model: Small_LLM_Model
     vocabulary: Vocabulary
 
     @classmethod
     def from_model(cls, model: Small_LLM_Model) -> "ConstrainedDecoder":
+        """
+        Build a decoder from a model, loading the vocabulary file the model
+        provides.
+        """
         return cls(
                 model=model,
                 vocabulary=Vocabulary.from_file(model.get_path_to_vocab_file())
                 )
 
     def constrained_decode(self, ids: list[int]) -> str:
+        """Convert a list of token ids back into text."""
         return str(self.model.decode(ids))
 
     def constrained_encode(self, text: str) -> list[int]:
+        """Convert text into a flat list of token ids."""
         ids: list[int] = self.model.encode(text)[0].tolist()
         return ids
 
     def gen_logit_ids(self, input_ids: list[int]) -> Any:
+        """Run the model on the given tokens."""
         return self.model.get_logits_from_input_ids(input_ids)
 
     def constrained_loop(
             self,
             input_ids: list[int],
             kind: str,
-            max_tokens: int = 32,
+            max_tokens: int = 64
     ) -> str:
         """
-        ...
+        Generate a number or a string token by token, greedily, accepting
+        only tokens that respect the constraint of the given kind.
+
+        At each step the logits are computed for `input_ids + generated`, and
+        the highest-scoring valid token is chosen:
         """
         generated: list[int] = []
         tail: str = ""
-        allow_stop = len(generated) > 0
-        best, best_score = None, float("-inf")
 
         for _ in range(max_tokens):
             # logtis com base nos inputs + genereted
@@ -101,13 +121,16 @@ class ConstrainedDecoder(BaseModel):
 
     def generated_numbers(self, content: str) -> str:
         """
-        ...
+        Generate a number that continues the given prompt text.
+
+        The prompt is expected to end right after a JSON key, for example
+        `... {"a":`. The result is validated: it must be parseable as a
+        float and must not have leading zeros ("007").
         """
         input_ids = self.constrained_encode(content)
-        raw = self.constrained_loop(input_ids, "number", max_tokens=32).strip()
-        num = raw.lstrip("-")
-        if num.startswith("0") and len(num) > 1 and num[1] != ".":
-            raise ValueError(f"Leanding numbers not allowed {raw!r}")
+        raw = self.constrained_loop(input_ids, "number", max_tokens=64).strip()
+        if not NUMBER_RE.fullmatch(raw):
+            raise ValueError(f"Invalid Number: {raw!r}")
         try:
             float(raw)
         except ValueError:
@@ -116,10 +139,14 @@ class ConstrainedDecoder(BaseModel):
 
     def generated_string(self, content: str) -> str:
         """
-        ...
+        Generate the content of a JSON string that continues the given text.
+
+        An opening double quote is appended to the prompt, and generation
+        stops when the model chooses a token containing the closing quote.
+        Also used for booleans, which are validated by the caller.
         """
         input_ids = self.constrained_encode(content + ' "')
-        return self.constrained_loop(input_ids, "string", max_tokens=32)
+        return self.constrained_loop(input_ids, "string", max_tokens=64)
 
     def generated_from_candidates(
             self,
@@ -127,8 +154,12 @@ class ConstrainedDecoder(BaseModel):
             candidates: list[str],
     ) -> str:
         """
-        ...
-        """
+        Make the model pick exactly one string from a closed list.
+
+        Every candidate is tokenised. At each step, only the tokens that
+        extend the current prefix towards at least one candidate are
+        allowed, and the one with the highest logit is chosen. Generation
+        ends as soon as the generated tokens equal a full candidate.        """
 
         if not candidates:
             raise ValueError("No candidates avalible")
@@ -170,33 +201,12 @@ def choose_function(
         functions: list[FunctionDefinition],
 ) -> str:
     """
-    func_names:
-        Guarda o nome de todas as funcoes disponiveis.
+    Choose which function best matches the user request.
 
-    avaliable functions:
-        Guarda o nome da função junto de sua descrição.
-        Ex:
-           ->fn_add_numers: Add two numbers together and return their sum.
-
-    template:
-        Vai ser usado como base para a LLM saber qual é o token mais provavel
-        para cada prompt
-
-    input_ids:
-        Vai ter para cada prompt o seu template.
-
-    Avaliable functions - fn_add_numbers: Add two numbers together and return
-    their sum.
-    - fn_greet: Generate a greeting message for a person by name.
-    - fn_reverse_string: Reverse a string and return the reversed result.
-    - fn_get_square_root: Calculate the square root of a number.
-    - fn_substitute_string_with_regex: Replace all occurrences matching a
-    regex pattern in a string.User
-    request: What is the sum of 2 and 3?Function name:
-    Choose the function that best matches de request.
-    Return only the function name.
-    Tudo isso sera tokenizado e enviado a LLM
-
+    A template is built with the name and description of every available
+    function, plus a special `fn_no_function` option for requests that no
+    function can fulfil. The template is tokenised and the model is forced
+    to answer with exactly one of those names.
     """
 
     # nome de todas funcoes
@@ -245,11 +255,15 @@ def choose_parameters(
         function: FunctionDefinition
         ) -> dict[str, Any]:
     """
-    a funcao choose parameters ira buscar os parametros dos prompts
-    uso a mesma ideia de passar uma "hint" para LLM
+    Extract the arguments of a function from the user request.
 
-    ChatML uses special tokens to delimit message
-    boundaries and role identifiers
+    The prompt uses the ChatML format, where special tokens
+    (`<|im_start|>`, `<|im_end|>`) mark the boundaries and roles of each
+    message. The assistant answer is started by hand with `{`, and the JSON
+    object is then built one parameter at a time: the key is written by the
+    code and only the value is generated by the model, using the decoder
+    method that matches the parameter type. Each generated value is appended
+    to the prompt so the next parameters can take it into account.
     """
 
     param_desc = "\n".join(
@@ -286,7 +300,7 @@ def choose_parameters(
 
             try:
                 num = float(raw)
-                if num is isfinite:
+                if not isfinite(num):
                     raise ValueError(f"invalid number: {num}")
             except ValueError:
                 raise ValueError(f"Invalid number for {name!r}: {raw!r}")

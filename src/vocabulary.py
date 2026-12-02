@@ -24,10 +24,11 @@ def unicode_to_byte() -> dict[str, int]:
 
 #   lista de bytes que possam ser representados diretamente:
     _bytes = (
-        list(range(33, 127))  # entre "!" a "~"
-        + list(range(161, 173))  # entre "¡" e "¬" pulando o caracter "173"
-        + list(range(174, 256))  # entre "®" e "ÿ"
+        list(range(33, 127))
+        + list(range(161, 173))
+        + list(range(174, 256))
     )
+    print(len(_bytes))
 
 #   copia da lista
     chars = _bytes[:]
